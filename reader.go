@@ -770,6 +770,41 @@ func (f *File) Open() (io.ReadCloser, error) {
 	return f.vm.openArchiveFile(f.blocks)
 }
 
+// StartsSolidGroup reports whether this file resets the compression dictionary.
+func (f *File) StartsSolidGroup() bool {
+	h := f.blocks.firstBlock()
+	return !h.IsDir && !h.Solid && h.decVer != decodeNone
+}
+
+// OpenFrom starts a sequential reader at this independent, single-volume file.
+// Read returns the selected file's contents before the first call to Next.
+func (f *File) OpenFrom() (*ReadCloser, error) {
+	header := *f.blocks.firstBlock()
+	if header.Solid {
+		return nil, ErrSolidOpen
+	}
+	if !header.first || !header.last {
+		return nil, ErrMultiVolume
+	}
+	v, err := f.vm.openBlockOffset(&header, 0)
+	if err != nil {
+		return nil, err
+	}
+	if header.arcSolid && len(v.br.buf) < defaultBufSize {
+		buf := make([]byte, defaultBufSize)
+		copy(buf, v.br.buf[:v.br.n])
+		v.br.buf = buf
+	}
+	// The decoder owns the header and its checksum state.
+	pr := newPackedFileReader(v, f.vm.opt)
+	file, err := pr.newArchiveFile(newFileBlockList(&header))
+	if err != nil {
+		v.Close()
+		return nil, err
+	}
+	return &ReadCloser{Reader: Reader{f: file}, cl: v, vm: f.vm}, nil
+}
+
 // List returns a list of File's in the RAR archive specified by name.
 func List(name string, opts ...Option) ([]*File, error) {
 	vm, fileBlocks, err := listFileBlocks(name, opts)
