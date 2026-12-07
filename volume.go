@@ -35,6 +35,7 @@ func (fs osFS) Open(name string) (fs.File, error) {
 type options struct {
 	bsize           int     // size to be use for bufio.Reader
 	maxDictSize     int64   // max dictionary size
+	maxPPMModelSize int64   // max allocation for a RAR 3 PPM state table
 	maxReadFileSize int64   // max file size readable by ReadFile()
 	fs              fs.FS   // filesystem to use to open files
 	pass            *string // password for encrypted volumes
@@ -56,6 +57,13 @@ func BufferSize(size int) Option {
 // Any size above 64GB will be ignored. Any size below 256kB will prevent any file from being decoded.
 func MaxDictionarySize(size int64) Option {
 	return func(o *options) { o.maxDictSize = size }
+}
+
+// MaxPPMModelSize limits the state table of the RAR 3 PPM decoder in bytes.
+// The table is separate from the sliding window limited by MaxDictionarySize.
+// A nonpositive value preserves the format's default limit.
+func MaxPPMModelSize(size int64) Option {
+	return func(o *options) { o.maxPPMModelSize = size }
 }
 
 // MaxReadFileSize sets the maximum size of a file that can be read by RarFS.ReadFile().

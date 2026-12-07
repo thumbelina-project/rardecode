@@ -4,7 +4,11 @@ import (
 	"errors"
 	"io"
 	"math"
+	"unsafe"
 )
+
+// ErrPPMModelTooLarge reports that a PPM state table exceeds the configured limit.
+var ErrPPMModelTooLarge = errors.New("rardecode: PPM model too large")
 
 const (
 	rangeBottom = 1 << 15
@@ -227,20 +231,25 @@ type subAllocator struct {
 	states []state
 }
 
-func (a *subAllocator) init(maxMB int) {
+func (a *subAllocator) init(maxMB int, limit int64) error {
 	bytes := int32(maxMB) << 20
 	heap2Units := bytes / 8 / unitSize * 7
-	a.heap1MaxBytes = bytes - heap2Units*unitSize
+	heap1MaxBytes := bytes - heap2Units*unitSize
 	// Add one for the case when bytes are not a multiple of unitSize
-	heap1Units := a.heap1MaxBytes/unitSize + 1
+	heap1Units := heap1MaxBytes/unitSize + 1
 	// Calculate total size in state's. Add 1 unit so we can reserve the first unit.
 	// This will allow us to use the zero index as a nil pointer.
 	n := int(1+heap1Units+heap2Units) * 2
+	if limit > 0 && int64(n)*int64(unsafe.Sizeof(state{})) > limit {
+		return ErrPPMModelTooLarge
+	}
+	a.heap1MaxBytes = heap1MaxBytes
 	if cap(a.states) > n {
 		a.states = a.states[:n]
 	} else {
 		a.states = make([]state, n)
 	}
+	return nil
 }
 
 func (a *subAllocator) restart() {
@@ -600,19 +609,23 @@ func (m *model) restart() {
 	}
 }
 
-func (m *model) init(br io.ByteReader, reset bool, maxOrder, maxMB int) error {
+func (m *model) init(br io.ByteReader, reset bool, maxOrder, maxMB int, limit int64) error {
 	err := m.rc.init(br)
 	if err != nil {
 		return err
 	}
 	if !reset {
+		if m.a.states == nil {
+			return m.a.init(1, limit)
+		}
 		return nil
 	}
 
-	m.a.init(maxMB)
-
 	if maxOrder == 1 {
 		return ErrCorruptPPM
+	}
+	if err := m.a.init(maxMB, limit); err != nil {
+		return err
 	}
 	m.maxOrder = maxOrder
 	m.prevSym = 0

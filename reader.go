@@ -385,7 +385,7 @@ func (pr *packedFileReader) newArchiveFileFrom(r archiveFile, blocks *fileBlockL
 	// check for compression
 	if h.decVer != decodeNone {
 		if pr.dr == nil {
-			pr.dr = new(decodeReader)
+			pr.dr = &decodeReader{maxPPMModelSize: pr.opt.maxPPMModelSize}
 		}
 		// doesn't make sense for the dictionary to be larger than the file
 		if !h.Solid && !h.UnKnownSize && h.winSize > h.UnPackedSize {
@@ -776,6 +776,13 @@ func (f *File) StartsSolidGroup() bool {
 	return !h.IsDir && !h.Solid && h.decVer != decodeNone
 }
 
+// HeaderOffset returns the byte offset of a complete file's unencrypted header
+// in the first volume. An independent member can be reopened there with OpenFromAt.
+func (f *File) HeaderOffset() (int64, bool) {
+	h := f.blocks.firstBlock()
+	return h.headerOff, h.first && h.last && h.volnum == 0 && !h.HeaderEncrypted
+}
+
 // OpenFrom starts a sequential reader at this independent, single-volume file.
 // Read returns the selected file's contents before the first call to Next.
 func (f *File) OpenFrom() (*ReadCloser, error) {
@@ -790,19 +797,66 @@ func (f *File) OpenFrom() (*ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openFromHeader(v, &header)
+}
+
+// OpenFromAt starts a sequential reader at an independent file header in the
+// first volume. The archive source must support seeking. The caller must obtain
+// offset from a HeaderOffset for this version of the archive.
+func OpenFromAt(name string, offset int64, opts ...Option) (*ReadCloser, *FileHeader, error) {
+	v, err := openVolume(name, getOptions(opts))
+	if err != nil {
+		return nil, nil, err
+	}
+	header, err := readHeaderAt(v, offset)
+	if err != nil {
+		v.Close()
+		return nil, nil, err
+	}
+	reader, err := openFromHeader(v, header)
+	if err != nil {
+		return nil, nil, err
+	}
+	return reader, &header.FileHeader, nil
+}
+
+func readHeaderAt(v *fileVolume, offset int64) (*fileBlockHeader, error) {
+	if offset < v.br.off {
+		return nil, ErrInvalidHeaderOff
+	}
+	if err := v.br.seek(offset); err != nil {
+		return nil, err
+	}
+	header, err := v.readerVolume.nextBlock()
+	if err != nil {
+		return nil, err
+	}
+	if header.headerOff != offset || header.HeaderEncrypted {
+		return nil, ErrInvalidHeaderOff
+	}
+	if header.Solid {
+		return nil, ErrSolidOpen
+	}
+	if !header.first || !header.last {
+		return nil, ErrMultiVolume
+	}
+	return header, nil
+}
+
+func openFromHeader(v *fileVolume, header *fileBlockHeader) (*ReadCloser, error) {
 	if header.arcSolid && len(v.br.buf) < defaultBufSize {
 		buf := make([]byte, defaultBufSize)
 		copy(buf, v.br.buf[:v.br.n])
 		v.br.buf = buf
 	}
 	// The decoder owns the header and its checksum state.
-	pr := newPackedFileReader(v, f.vm.opt)
-	file, err := pr.newArchiveFile(newFileBlockList(&header))
+	pr := newPackedFileReader(v, v.vm.opt)
+	file, err := pr.newArchiveFile(newFileBlockList(header))
 	if err != nil {
 		v.Close()
 		return nil, err
 	}
-	return &ReadCloser{Reader: Reader{f: file}, cl: v, vm: f.vm}, nil
+	return &ReadCloser{Reader: Reader{f: file}, cl: v, vm: v.vm}, nil
 }
 
 // List returns a list of File's in the RAR archive specified by name.

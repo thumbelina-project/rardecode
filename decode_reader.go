@@ -50,13 +50,14 @@ func (d invalidDecoder) fill(dr *decodeReader) error {
 // decodeReader implements io.Reader for decoding compressed data in RAR archives.
 type decodeReader struct {
 	archiveFile
-	tot    int64          // total bytes read from window
-	outbuf []byte         // buffered output
-	buf    []byte         // filter buffer
-	fl     []*filterBlock // list of filters each with offset relative to previous in list
-	dec    decoder        // decoder being used to unpack file
-	err    error          // current decoder error output
-	solid  bool           // archive is solid
+	maxPPMModelSize int64
+	tot             int64          // total bytes read from window
+	outbuf          []byte         // buffered output
+	buf             []byte         // filter buffer
+	fl              []*filterBlock // list of filters each with offset relative to previous in list
+	dec             decoder        // decoder being used to unpack file
+	err             error          // current decoder error output
+	solid           bool           // archive is solid
 
 	win  []byte // sliding window buffer
 	size int    // win length
@@ -102,7 +103,7 @@ func (d *decodeReader) init(f archiveFile, ver int, size int, reset, arcSolid bo
 		case decode15Ver:
 			d.dec = invalidDecoder(decode15Ver)
 		case decode29Ver:
-			d.dec = new(decoder29)
+			d.dec = &decoder29{maxPPMModelSize: d.maxPPMModelSize}
 		case decode50Ver, decode70Ver:
 			d.dec = new(decoder50)
 		case decode20Ver:

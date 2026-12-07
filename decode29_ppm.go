@@ -6,7 +6,7 @@ type ppm29Decoder struct {
 	br  *rarBitReader
 }
 
-func (d *ppm29Decoder) init(br *rarBitReader) error {
+func (d *ppm29Decoder) init(br *rarBitReader, limit int64) error {
 	maxOrder, err := br.readBits(7)
 	if err != nil {
 		return err
@@ -35,7 +35,7 @@ func (d *ppm29Decoder) init(br *rarBitReader) error {
 		maxOrder = 16 + (maxOrder-16)*3
 	}
 
-	return d.m.init(d.br, reset, maxOrder, maxMB)
+	return d.m.init(d.br, reset, maxOrder, maxMB, limit)
 }
 
 func (d *ppm29Decoder) reset() {
@@ -134,7 +134,6 @@ func newPPM29Decoder() *ppm29Decoder {
 	ppm := new(ppm29Decoder)
 	ppm.reset()
 	ppm.m.maxOrder = 2
-	ppm.m.a.init(1)
 
 	return ppm
 }

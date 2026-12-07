@@ -647,6 +647,7 @@ func (a *archive50) init(br *bufVolumeReader) (int, error) {
 // nextBlock advances to the next file block in the archive
 func (a *archive50) nextBlock(br *bufVolumeReader) (*fileBlockHeader, error) {
 	for {
+		offset := br.off
 		// get next block header
 		h, err := a.mustReadBlockHeader(br)
 		if err != nil {
@@ -654,7 +655,11 @@ func (a *archive50) nextBlock(br *bufVolumeReader) (*fileBlockHeader, error) {
 		}
 		switch h.htype {
 		case block5File:
-			return a.parseFileHeader(h)
+			file, err := a.parseFileHeader(h)
+			if err == nil {
+				file.headerOff = offset
+			}
+			return file, err
 		case block5End:
 			flags := h.data.uvarint()
 			if flags&endArc5NotLast == 0 || !a.multi {

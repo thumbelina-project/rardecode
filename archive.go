@@ -90,6 +90,7 @@ type fileBlockHeader struct {
 	first     bool             // first block in file
 	last      bool             // last block in file
 	arcSolid  bool             // archive is solid
+	headerOff int64            // offset to the file block header in its volume
 	dataOff   int64            // offset to data for file block in archive volume
 	packedOff int64            // offset to data in packed file
 	blocknum  int              // number for current block in file

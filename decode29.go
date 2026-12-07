@@ -32,8 +32,9 @@ type decoder29 struct {
 	flen    []int      // filter block length history
 	filters []v3Filter // list of current filters used by archive encoding
 
-	lz  *lz29Decoder  // lz decoder
-	ppm *ppm29Decoder // ppm decoder
+	lz              *lz29Decoder  // lz decoder
+	ppm             *ppm29Decoder // ppm decoder
+	maxPPMModelSize int64
 }
 
 func (d *decoder29) version() int { return decode29Ver }
@@ -207,7 +208,7 @@ func (d *decoder29) readBlockHeader() error {
 			if d.ppm == nil {
 				d.ppm = newPPM29Decoder()
 			}
-			err = d.ppm.init(d.br)
+			err = d.ppm.init(d.br, d.maxPPMModelSize)
 		} else {
 			d.isPPM = false
 			if d.lz == nil {
